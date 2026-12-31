@@ -90,6 +90,7 @@ export default {
   'backup.note.sqliteFallback': 'sqlite3-Backup nicht möglich ({error}) – Datenbankdateien wurden direkt kopiert.',
   'backup.note.warning': 'Warnung: {message}',
   'backup.log.extract': 'Entpacke Backup {id} …',
+  'backup.log.linksSkipped': 'Verknüpfungen und Sonderdateien werden nicht wiederhergestellt ({count}): {files}',
   'backup.log.safety': 'Erstelle Sicherheitskopie des aktuellen Zustands …',
   'backup.log.safetyDone': 'Sicherheitskopie: {id}',
   'backup.log.stopping': 'Stoppe TeamSpeak-Server …',

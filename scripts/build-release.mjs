@@ -76,6 +76,14 @@ const pkg = {
 await fsp.writeFile(path.join(stage, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
 
 log('generating package-lock.json');
+// Start from the repository's lock file, so the package ships the versions the tests ran with; npm prunes everything else.
+const lock = JSON.parse(await fsp.readFile(path.join(ROOT, 'package-lock.json'), 'utf8'));
+for (const [key, entry] of Object.entries(lock.packages)) {
+  if (!key.startsWith('node_modules/') || entry.link) delete lock.packages[key];
+  if (key.startsWith('server/node_modules/')) lock.packages[key.slice('server/'.length)] = entry;
+}
+lock.packages[''] = { name: pkg.name, version, license: pkg.license, dependencies: pkg.dependencies, engines: pkg.engines };
+await fsp.writeFile(path.join(stage, 'package-lock.json'), `${JSON.stringify({ ...lock, name: pkg.name, version }, null, 2)}\n`);
 run(npm, ['install', '--package-lock-only', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=error'], stage);
 await fsp.rm(path.join(stage, 'node_modules'), { recursive: true, force: true });
 

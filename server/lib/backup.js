@@ -3,8 +3,6 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
-import { ZipArchive } from 'archiver';
-import extract from 'extract-zip';
 import { config } from '../config.js';
 import { HttpError } from './errors.js';
 import { controlServer, getProcessStatus } from './process.js';
@@ -12,6 +10,7 @@ import { ts3 } from './ts3.js';
 import * as watchdog from './watchdog.js';
 import * as maintenance from './maintenance.js';
 import { ts, systemLocale } from './locale.js';
+import { createZip, extractZip } from './zip.js';
 
 const CONFIG_FILES = [
   'ts3server.ini',
@@ -272,48 +271,27 @@ export async function createBackup({ includeLogs = false, includeSnapshot = fals
       }
     }
 
-    await new Promise((resolve, reject) => {
-      const output = fs.createWriteStream(zipPath);
-      const archive = new ZipArchive({ zlib: { level: 6 } });
-      output.on('close', resolve);
-      output.on('error', reject);
-      archive.on('error', reject);
-      archive.on('warning', (w) => notes.push(ts('backup.note.warning', { message: w.message })));
-      archive.pipe(output);
-
-      if (dbMethod !== 'none') {
-        archive.file(dbCopy, { name: 'ts3server.sqlitedb' });
-        contents.push('ts3server.sqlitedb');
-        for (const suffix of ['-wal', '-shm']) {
-          if (fs.existsSync(dbCopy + suffix)) {
-            archive.file(dbCopy + suffix, { name: `ts3server.sqlitedb${suffix}` });
-            contents.push(`ts3server.sqlitedb${suffix}`);
-          }
-        }
+    const sources = [];
+    const add = (source, label = source.name) => {
+      sources.push(source);
+      contents.push(label);
+    };
+    if (dbMethod !== 'none') {
+      add({ name: 'ts3server.sqlitedb', file: dbCopy });
+      for (const suffix of ['-wal', '-shm']) {
+        if (fs.existsSync(dbCopy + suffix)) add({ name: `ts3server.sqlitedb${suffix}`, file: dbCopy + suffix });
       }
-      for (const f of CONFIG_FILES) {
-        const p = path.join(dir, f);
-        if (fs.existsSync(p)) {
-          archive.file(p, { name: f });
-          contents.push(f);
-        }
-      }
-      const filesDir = path.join(dir, 'files');
-      if (fs.existsSync(filesDir)) {
-        archive.directory(filesDir, 'files');
-        contents.push('files/');
-      }
-      if (includeLogs && config.ts3.logDir && fs.existsSync(config.ts3.logDir)) {
-        archive.directory(config.ts3.logDir, 'logs');
-        contents.push('logs/');
-      }
-      if (snapshotJson) {
-        archive.append(snapshotJson, { name: 'snapshot.json' });
-        contents.push('snapshot.json');
-      }
-      archive.append(JSON.stringify(info, null, 2), { name: 'backup-info.json' });
-      archive.finalize();
-    });
+    }
+    for (const f of CONFIG_FILES) {
+      const p = path.join(dir, f);
+      if (fs.existsSync(p)) add({ name: f, file: p });
+    }
+    const filesDir = path.join(dir, 'files');
+    if (fs.existsSync(filesDir)) add({ name: 'files', dir: filesDir }, 'files/');
+    if (includeLogs && config.ts3.logDir && fs.existsSync(config.ts3.logDir)) add({ name: 'logs', dir: config.ts3.logDir }, 'logs/');
+    if (snapshotJson) add({ name: 'snapshot.json', data: snapshotJson });
+    sources.push({ name: 'backup-info.json', data: JSON.stringify(info, null, 2) });
+    await createZip(zipPath, sources, { onWarning: (message) => notes.push(ts('backup.note.warning', { message })) });
 
     const st = await fsp.stat(zipPath);
     const meta = { ...info, size: st.size, durationMs: Date.now() - started };
@@ -425,7 +403,8 @@ export async function restoreBackup(id, { username = 'system' } = {}) {
   watchdog.hold();
   try {
     log(ts('backup.log.extract', { id }));
-    await extract(zipPath, { dir: tmp });
+    const { skipped } = await extractZip(zipPath, tmp);
+    if (skipped.length) log(ts('backup.log.linksSkipped', { count: skipped.length, files: skipped.slice(0, 5).join(', ') }));
     const hasDb = fs.existsSync(path.join(tmp, 'ts3server.sqlitedb'));
     const hasFiles = fs.existsSync(path.join(tmp, 'files'));
     if (!hasDb && !hasFiles) throw new HttpError(400, 'backup.emptyArchive');
