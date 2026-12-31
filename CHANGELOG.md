@@ -5,6 +5,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.8.1] – 2026-12-31
+
+### Security
+- **Restoring backups no longer creates or follows links.** `extract-zip` (unmaintained, no fix available) allowed a crafted
+  ZIP to write or read outside the extraction directory through symlink entries. Uploading and restoring a backup requires the
+  right `backups.restore`. Extraction now uses `yauzl` and only creates regular files and directories; links and special files
+  are skipped and listed in the restore log.
+- Updated dependencies with known vulnerabilities: `proxy-addr`, `body-parser`, `qs`, `zod`, `ip-address`, `semver`,
+  `react-router` and the build and test tools. `npm audit` reports nothing any more.
+
+### Changed
+- ZIP backups are written with `yazl` instead of `archiver`. The format and the contents stay the same, existing backups can still
+  be restored. Links inside `files/` or the log directory are no longer stored; a note in the backup names them.
+- The release package now ships exactly the dependency versions the tests ran with.
+
 ## [1.8.0] – 2026-09-09
 
 ### Added

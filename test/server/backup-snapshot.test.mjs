@@ -32,9 +32,9 @@ describe('snapshot in ZIP backups', () => {
     const listed = (await listBackups()).find((b) => b.id === meta.id);
     expect(listed.snapshot).toMatchObject({ serverName: 'Example Community' });
 
-    const extract = (await import('extract-zip')).default;
+    const { extractZip } = await import('../../server/lib/zip.js');
     const out = path.join(root, 'x-snap');
-    await extract(path.join(process.env.BACKUP_DIR, `${meta.id}.zip`), { dir: out });
+    await extractZip(path.join(process.env.BACKUP_DIR, `${meta.id}.zip`), out);
     const snap = JSON.parse(fs.readFileSync(path.join(out, 'snapshot.json'), 'utf8'));
     expect(snap).toMatchObject({ serverName: 'Example Community', version: 3, salt: 'ZmFrZXNhbHQ=' });
     expect(typeof snap.snapshot).toBe('string');
